@@ -1,0 +1,10 @@
+Bundled license information:
+
+@ably/pubsub-core/build/index.mjs:
+@ably/pubsub-device/dist/index.mjs:
+  /*@license Copyright 2015-2022 Ably Real-time Ltd (ably.com)
+  
+  Ably JavaScript Library v3.4.1
+  https://github.com/ably/ably-pubsub-js
+  
+  Released under the Apache Licence v2.0*/

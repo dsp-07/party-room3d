@@ -1,1 +1,1 @@
-{"name":"party-room","private":true,"type":"module","dependencies":{"ably":"^2.10.0"}}
+{"name":"party-room","private":true,"type":"module","dependencies":{"@ably/pubsub-device":"3.4.1","@ably/pubsub-server":"3.4.1"},"devDependencies":{"esbuild":"0.28.2"},"engines":{"node":"22.x"},"scripts":{"build:sdk":"esbuild vendor-entry.mjs --bundle --platform=browser --format=esm --minify --legal-comments=linked --outfile=public/vendor/ably-device.mjs"}}

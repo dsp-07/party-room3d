@@ -11,6 +11,17 @@ const icon=k=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 document.querySelectorAll('[data-icon]').forEach(b=>b.insertAdjacentHTML('afterbegin',icon(b.dataset.icon)))
 const randomId=()=>Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,'0')).join('')
 const id=randomId(),room=/^[\w-]{8,64}$/.test(location.hash.slice(1))?location.hash.slice(1):randomId()
+// Keep the anonymous Ably client identity stable across reloads for MAU billing.
+function getDeviceId(){
+ try{
+  let value=localStorage.getItem('party3d.deviceId')
+  if(!/^[a-f0-9]{24}$/.test(value||'')){
+   value=randomId();localStorage.setItem('party3d.deviceId',value)
+  }
+  return value
+ }catch{return randomId()}
+}
+const deviceId=getDeviceId()
 history.replaceState(null,'','#'+room)
 const me={name:'Guest'+Math.floor(Math.random()*900+100),girl:false,color:0,skin:0,...JSON.parse(localStorage.avatar||'{}'),angle:0,x:615+Math.random()*210,y:410+Math.random()*118,mic:false,act:'',walk:false}
 const guests=new Map(),peers=new Map(),keys=new Set(),box=$('#box'),section=$('section')
@@ -31,7 +42,7 @@ $('#profile').onclick=()=>{
  buttons[color].click();name.select()
  $('form').onsubmit=e=>{e.preventDefault();let data={name:name.value.trim()||'Guest',color,girl:!!g.selectedIndex,skin:s.selectedIndex};localStorage.avatar=JSON.stringify(data);Object.assign(me,data);avatar();box.close();state()}
 }
-$('#people').onclick=()=>{modal('In the room','');for(let p of [me,...guests.values()]){let a=document.createElement('p');a.textContent=p.name+(p===me?' (you)':'')+(p.mic?' • Mic on':' • Muted');section.append(a)}}
+$('#people').onclick=()=>{modal('In the room','');let info=document.createElement('p');info.textContent=(connected?'Connected':'Connection: '+connectionDetail)+' • Room '+room;section.append(info);for(let p of [me,...guests.values()]){let a=document.createElement('p');a.textContent=p.name+(p===me?' (you)':'')+(p.mic?' • Mic on':' • Muted');section.append(a)}}
 $('#invite').onclick=async()=>{
  let url=location.href
  if(['localhost','127.0.0.1'].includes(location.hostname)){
@@ -87,7 +98,21 @@ function tick(){
 tick();let loop=setInterval(tick,40)
 function send(data){if(connected&&!ended)transport({...data,id,room})}
 function state(hello=false){send({type:'state',p:me,seq:++seq,hello,song})}
-function roomStatus(ok){connected=ok;$('#count').textContent=ok?(guests.size+1)+' online':'Connecting…';$('i').style.background=ok?'#50f9bd':'orange'}
+let connectionDetail='Connecting…'
+function roomStatus(ok,detail){
+ connected=ok
+ if(detail)connectionDetail=detail
+ $('#count').textContent=ok?(guests.size+1)+' online':connectionDetail
+ $('i').style.background=ok?'#50f9bd':'orange'
+ $('#people').title='Room: '+room+' • '+(ok?'Connected':connectionDetail)
+}
+function connectionProblem(error){
+ if(ended)return
+ const code=error?.code??error?.statusCode??error?.status
+ roomStatus(false,code?'Offline ('+code+')':'Offline')
+ console.warn('Party connection failed',code??'',error?.message??'Unknown error')
+ toast(code?'Multiplayer offline • error '+code:'Multiplayer offline • Check network or hosting configuration',30000)
+}
 function drop(k){guests.delete(k);let a=peers.get(k);if(a){a.pc.close();a.audio.remove();peers.delete(k)}roomStatus(connected)}
 function receive(m){
  if(!m||m.id===id||ended||m.room!==room||!/^\w{24}$/.test(m.id))return
@@ -104,26 +129,77 @@ function receive(m){
 }
 setInterval(()=>{state();for(let [k,p] of guests)if(Date.now()-p.seen>35000)drop(k)},8000)
 async function connect(){
- let mode=await (await fetch('/api/mode')).text()
+ const response=await fetch('/api/mode',{cache:'no-store'})
+ if(!response.ok)throw Error('Could not determine hosting mode')
+ const mode=(await response.text()).trim()
+ if(ended)return
  if(mode==='local'){
- let es=new EventSource('/events?r='+room)
- transport=m=>fetch('/send',{method:'POST',body:JSON.stringify(m),keepalive:true}).catch(()=>{})
- shutdown=()=>es.close()
- es.onmessage=e=>receive(JSON.parse(e.data));es.onerror=()=>roomStatus(false)
- es.onopen=()=>{roomStatus(true);state(true)}
- }else{
- await new Promise((resolve,reject)=>{let s=document.createElement('script');s.src='https://cdn.ably.com/lib/ably.min-2.js';s.onload=resolve;s.onerror=reject;document.head.append(s)})
- const client=new Ably.Realtime({authUrl:'/api/token?room='+room+'&id='+id,echoMessages:false})
- let ch=client.channels.get('party:'+room)
- transport=m=>ch.publish('event',m).catch(()=>toast('Room update failed'))
+  const es=new EventSource('/events?r='+room)
+  transport=m=>fetch('/send',{method:'POST',body:JSON.stringify(m),keepalive:true}).catch(()=>{})
+  shutdown=()=>es.close()
+  es.onmessage=e=>receive(JSON.parse(e.data))
+  es.onerror=()=>roomStatus(false,'Reconnecting…')
+  es.onopen=()=>{if(!ended){roomStatus(true);state(true)}}
+  return
+ }
+ if(mode!=='cloud')throw Error('Unexpected hosting mode')
+ // Bundled and pinned to the @ably/pubsub-device v3 SDK; no legacy CDN.
+ const {createClient}=await import('./vendor/ably-device.mjs')
+ if(ended)return
+ const authUrl='/api/token?room='+encodeURIComponent(room)+'&id='+encodeURIComponent(deviceId)
+ const client=createClient({
+  clientId:deviceId,
+  echoMessages:false,
+  authCallback:async (_params,callback)=>{
+   try{
+    const response=await fetch(authUrl,{cache:'no-store'})
+    if(!response.ok){
+     const error=new Error('Token endpoint HTTP '+response.status)
+     error.statusCode=response.status
+     throw error
+    }
+    callback(null,await response.json())
+   }catch(error){callback(error,null)}
+  }
+ })
+ const ch=client.channels.get('party:'+room)
+ let subscribed=false
  shutdown=()=>setTimeout(()=>client.close(),400)
- client.connection.on(change=>{if(change.current!=='connected')roomStatus(false);if(change.current==='failed')toast('Check Ably configuration',30000)})
- ch.on('attached',()=>{roomStatus(true);state(true)})
- await ch.subscribe('event',msg=>receive(msg.data))
- client.connection.on('connected',()=>{roomStatus(true);state(true)})
+ transport=m=>ch.publish('event',m).catch(error=>{
+  if(!ended){console.warn('Room update failed',error?.code);toast('Room update failed')}
+ })
+ // Only report online when BOTH the realtime connection and the room
+ // subscription are ready. Reannounce after a reconnect.
+ function syncReady(){
+  if(ended)return
+  if(subscribed&&client.connection.state==='connected'&&ch.state==='attached'){
+   const wasConnected=connected
+   roomStatus(true)
+   if(!wasConnected)state(true)
+  }else roomStatus(false,'Connecting…')
+ }
+ client.connection.on(change=>{
+  if(ended)return
+  if(change.current==='failed'||change.current==='suspended')connectionProblem(change.reason)
+  else if(change.current==='connected'||change.current==='update')syncReady()
+  else roomStatus(false,'Reconnecting…')
+ })
+ ch.on(change=>{
+  if(ended)return
+  if(change.current==='failed'||change.current==='suspended')connectionProblem(change.reason)
+  else if(change.current==='attached'||change.current==='update')syncReady()
+  else roomStatus(false,'Connecting…')
+ })
+ try{
+  await ch.subscribe('event',msg=>receive(msg.data))
+  subscribed=true
+  syncReady()
+ }catch(error){
+  connectionProblem(error)
+  client.close()
  }
 }
-function begin(){connect().catch(()=>{roomStatus(false);toast('Offline • Check the server or Ably setup',30000)})}
+function begin(){connect().catch(connectionProblem)}
 toast('Drag to look around  •  WASD to walk  •  V to switch view',5300)
 // Voice is peer to peer. Only session descriptions and candidates use the relay.
 const pending=new Map()

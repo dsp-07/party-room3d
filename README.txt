@@ -6,6 +6,54 @@ Extract this version into a new folder. Copy your own party.mp3 into the
 new public folder if needed. Keep your invite URL to reuse the room.
 All guests should reload the site after an upgrade.
 
+ABLY MAU MULTIPLAYER FIX
+This release uses @ably/pubsub-device and @ably/pubsub-server v3.4.1.
+The browser SDK is bundled in public/vendor. No external legacy Ably
+script or extra browser install is needed. Anonymous device IDs persist
+in local storage so reloads do not create new IDs for MAU pricing.
+Separate tabs still have separate avatars.
+
+UPDATE YOUR EXISTING GITHUB REPO AND VERCEL PROJECT
+1. Extract this ZIP. Open the Party3D folder inside it.
+2. In your existing GitHub repository, upload these root files:
+   package.json, package-lock.json, vercel.json, .gitignore,
+   .vercelignore, vendor-entry.mjs and README.txt.
+   Then in api/ upload token.js and in public/ upload app.js and index.html.
+   Create public/vendor/ by uploading or creating the files at the paths
+   shown in the ZIP. ALL files in public/vendor/ must be present.
+   Or copy the entire extracted folder contents over your local Git repo
+   (keep .git and your own party.mp3) and commit/push the changes.
+3. Vercel normally redeploys automatically on a push to the connected
+   production branch. If not, use Deployments to redeploy the NEW commit.
+   The Node.js runtime should be 22.x (or compatible newer version).
+   Keep the Other preset, public output directory and default npm install.
+   The bundled SDK is already built; no custom build command is needed.
+4. Leave ABLY_API_KEY configured in the project's Environment Variables.
+   If the previous key was shared publicly or in chat, rotate it in Ably
+   and replace it in Vercel before deploying. Do not add it to GitHub.
+5. Open the deployed site on two devices using this SAME complete link
+   (the portion following # must be identical). Hard refresh both.
+   Check that both show 2 online, see both avatars and receive movements.
+   Tap the people count to see room ID and connection status.
+6. If offline, inspect the browser Network tab: /api/mode should return
+   cloud, /api/token should return HTTP 200, and
+   /vendor/ably-device.mjs should load successfully.
+   The legacy ably.min-2.js must no longer be requested. The UI reports
+   an error code when available. If a token endpoint fails, check Vercel
+   logs and the ABLY_API_KEY configuration, without sharing secrets.
+
+OPTIONAL DEVELOPER TESTS (Node.js 22+)
+npm ci
+node --test tests/token.test.mjs
+node --experimental-vm-modules --test tests/room.test.mjs
+node tests/live-auth.mjs https://YOUR-SITE.vercel.app
+The last command connects two temporary test guests to your deployment
+and can count as two MAUs. Run it only against a site you own.
+To rebuild the bundled browser SDK after dependency changes:
+npm run build:sdk
+Commit the resulting files under public/vendor/ before deploying.
+
+
 3D CONTROLS
 Drag horizontally to rotate through 360 degrees. Drag vertically to tilt.
 V or the perspective button switches between orbit and first person.
