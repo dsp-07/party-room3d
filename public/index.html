@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Party room</title>
+<link rel="stylesheet" href="style.css">
+<canvas id="sky"></canvas><canvas id="world" aria-label="Drag to look around. Click to walk or use WASD. Press V to change camera."></canvas>
+<canvas id="labels"></canvas><header>
+<button id="people"><i></i><span id="count">Joining…</span></button>
+<button id="zoom" title="Switch perspective (V)">1st person</button><div class="space"></div><button id="invite" data-icon="link">Invite<span> friends</span></button><button id="leave" data-icon="exit">Leave</button></header>
+<footer><button id="profile"><canvas width="34" height="36" id="face"></canvas><span id="username"></span><small>✎</small></button>
+<nav><button id="mic" data-icon="mute">Muted</button><b></b><button data-act="Dance" data-icon="dance">Dance</button><button data-act="Drink" data-icon="cup">Drink</button><button data-act="Talk" data-icon="chat">Talk</button><b></b><button id="music" data-icon="note">Music</button></nav>
+<button id="help" aria-label="How to play">?</button></footer>
+<button hidden id="sound">♫ Enable music</button>
+<div id="toast" role="status"></div>
+<dialog id="box"><button id="close" aria-label="Close">×</button><section></section></dialog>
+<script src="art.js"></script><script src="app.js"></script>
+</html>
